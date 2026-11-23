@@ -1,0 +1,13 @@
+[project]
+name = "lego2hero"
+version = "0.1.0"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "aiohttp>=3.14.1",
+    "datasets>=4.3.0",
+    "hf-transfer>=0.1.9",
+    "networkx>=3.5",
+    "opencv-python>=4.13.0.92",
+    "pillow>=12.0.0",
+    "shapely>=2.1.2",
+]

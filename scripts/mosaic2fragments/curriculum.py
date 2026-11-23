@@ -31,6 +31,7 @@ Puis collate par palier :
 """
 import argparse
 import glob
+import zlib
 from pathlib import Path
 
 from forge_dataset import forge_one
@@ -79,6 +80,11 @@ def parse_args():
     p.add_argument("--n-per-input", type=int, default=1,
                    help="nb de fragmentations (seeds) par mosaïque de base (augmentation)")
     p.add_argument("--seed-start", type=int, default=0)
+    p.add_argument("--seed-mode", choices=("uid", "constant"), default="uid",
+                   help="uid (défaut) : seed = crc32(uuid de la mosaïque) + seed-start "
+                        "→ une découpe DIFFÉRENTE par mosaïque. constant : ancien "
+                        "comportement (seed = seed-start pour toutes) — à n'utiliser "
+                        "que pour reproduire un run d'avant le 27/07/2026")
     p.add_argument("--n-sides-min", type=int, default=16)
     p.add_argument("--n-sides-max", type=int, default=24)
     p.add_argument("--n-frag-min", type=int, default=10)
@@ -146,7 +152,17 @@ def main():
     for inp in inputs:
         uid = input_uid(inp)
         for s in range(a.n_per_input):
-            seed = a.seed_start + s
+            # ⚠️ Le seed DOIT dépendre de la mosaïque. Avec un seed constant, en
+            # `mono` (tuiles 1×1) la grille d'adjacence est identique pour toute
+            # image → la fragmentation, déterministe, rendait la MÊME découpe et
+            # les MÊMES poses pour les 5000 mosaïques (bug trouvé le 27/07/2026 :
+            # les 4 datasets mono_compact publiés n'avaient qu'une seule
+            # géométrie). En `poly` le bug était masqué : la découpe suit les
+            # joints de tuiles variables, qui dépendent de l'image.
+            # crc32(uid) ne dépend QUE de la mosaïque → l'appariement reste
+            # exact entre paliers ET entre valeurs de k.
+            seed = (zlib.crc32(uid.encode()) + a.seed_start + s) % (2 ** 31) \
+                if a.seed_mode == "uid" else a.seed_start + s
             # même seed sur tous les paliers → mosaïque/fragmentation appariée
             suffix = f"_s{seed}" if a.n_per_input > 1 else ""
             for level in a.levels:

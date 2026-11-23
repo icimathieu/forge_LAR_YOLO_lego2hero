@@ -18,6 +18,7 @@ Exemple :
         --path-in-repo balanced --delete-legacy clean degraded --card /tmp/hf_card.md
 """
 import argparse
+import os
 import subprocess
 from pathlib import Path
 
@@ -32,6 +33,8 @@ def parse_args():
     p.add_argument("--delete-legacy", nargs="*", default=[],
                    help="dossiers du repo à supprimer après upload (ex: clean degraded)")
     p.add_argument("--card", default=None, help="README.md (carte) à pousser à la racine")
+    p.add_argument("--overwrite", action="store_true",
+                   help="ré-uploade même si le tar existe déjà sur le repo (écrase)")
     p.add_argument("--token", default=None)
     return p.parse_args()
 
@@ -63,12 +66,20 @@ def main():
 
     for L in paliers:                                   # 1 archive par palier
         repo_path = f"{a.path_in_repo}/{L}.tar.gz"
-        if api.file_exists(a.repo_id, repo_path, repo_type="dataset"):
+        if not a.overwrite and api.file_exists(a.repo_id, repo_path, repo_type="dataset"):
             print(f"[skip] {L} (déjà sur le repo) — resume")  # relance idempotente
             continue
         tar = tmp / f"{L}.tar.gz"
         print(f"[tar] {L} …", flush=True)
-        subprocess.run(["tar", "-czf", str(tar), "-C", str(src), L], check=True)
+        # Les tars du 24-26/07/2026 contenaient un AppleDouble `._<fichier>`
+        # (163 o de xattrs macOS) à côté de CHAQUE fichier — bruit inutile dans
+        # un dataset public. Ceinture (COPYFILE_DISABLE) + bretelles
+        # (--no-mac-metadata, bsdtar) ; l'option est retirée si tar la rejette.
+        cmd = ["tar", "--no-mac-metadata", "-czf", str(tar), "-C", str(src), L]
+        env = {**os.environ, "COPYFILE_DISABLE": "1"}
+        if subprocess.run(cmd, env=env).returncode != 0:
+            subprocess.run(["tar", "-czf", str(tar), "-C", str(src), L],
+                           check=True, env=env)
         gb = tar.stat().st_size / 1e9
         print(f"[upload] {L} ({gb:.1f} Go) …", flush=True)
         api.upload_file(path_or_fileobj=str(tar), path_in_repo=repo_path,
