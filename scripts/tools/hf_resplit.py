@@ -14,7 +14,9 @@ members are renamed to start at  mosaic_<uid>/ ; macOS `._*` files are dropped.
 Sequential and resumable: download -> re-pack (streamed; pigz if installed, else
 gzip) -> check counts -> upload -> check remote sizes -> delete local input and train
 archives. The val and test archives are kept under <work>/keep/ for the baselines. A
-cell is skipped when <work>/done/<cell>.json exists. Nothing is deleted on the Hub.
+cell is skipped when <work>/done/<cell>.json exists, or when its three archives are
+already in both repositories (several machines can then share the work). Nothing is
+deleted on the Hub.
 
 Several shards may run on one machine, but they upload one at a time (a lock file):
 on a slow uplink, concurrent uploads time out and are sent again, which wastes most
@@ -126,6 +128,12 @@ def check(report, expected):
     return errors
 
 
+def on_hub(api, repos, cell):
+    """True when train, val and test archives of the cell exist in every repository."""
+    paths = [f"{cell}/{s}.tar.gz" for s in SPLITS]
+    return all(len(api.get_paths_info(repo, paths, repo_type="dataset")) == len(paths) for repo in repos)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--repo", default="icimathieu/lego2hero")
@@ -160,6 +168,11 @@ def main():
             continue
         try:
             t0 = time.time()
+            if not a.no_upload and on_hub(api, (a.repo, a.restricted_repo), cell):
+                log("skip (already on the Hub)", cell)
+                marker.parent.mkdir(parents=True, exist_ok=True)
+                marker.write_text(json.dumps({"cell": cell, "already_on_hub": True}))
+                continue
             if f"{cell}.tar.gz" not in sizes:
                 raise RuntimeError("archive absent from the Hub")
             log("download", cell, f"{sizes[f'{cell}.tar.gz'] / 1e9:.2f} GB")
