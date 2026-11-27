@@ -11,13 +11,18 @@ members are renamed to start at  mosaic_<uid>/ ; macOS `._*` files are dropped.
 
     python hf_resplit.py --splits splits.csv --work /data/lego2hero_v3 [--shard 0/2]
 
-Sequential and resumable: download -> re-pack (streamed, pigz) -> check counts ->
-upload -> check remote sizes -> delete local input and train archives. The val and
-test archives are kept under <work>/keep/ for the baselines. A cell is skipped when
-<work>/done/<cell>.json exists. Nothing is deleted on the Hub.
+Sequential and resumable: download -> re-pack (streamed; pigz if installed, else
+gzip) -> check counts -> upload -> check remote sizes -> delete local input and train
+archives. The val and test archives are kept under <work>/keep/ for the baselines. A
+cell is skipped when <work>/done/<cell>.json exists. Nothing is deleted on the Hub.
+
+Several shards may run on one machine, but they upload one at a time (a lock file):
+on a slow uplink, concurrent uploads time out and are sent again, which wastes most
+of the bandwidth.
 """
 import argparse
 import csv
+import fcntl
 import json
 import shutil
 import subprocess
@@ -34,6 +39,7 @@ KS = ["k02", "k03", "k05", "k10-15"]
 LEVELS = ["L0_explode", "L1_translation", "L2_rotation", "L3_light", "L4_strong"]
 SPLITS = ["train", "val", "test"]
 KEY_FILES = ["source.png", "target.png", "graph_complete.json", "graph_fragments.json", "gt_layout.json"]
+PIGZ = shutil.which("pigz")
 
 
 def log(*a):
@@ -47,7 +53,8 @@ class Out:
         path.parent.mkdir(parents=True, exist_ok=True)
         self.path = path
         self.fh = open(path, "wb")
-        self.proc = subprocess.Popen(["pigz", "-6", "-p", str(threads)], stdin=subprocess.PIPE, stdout=self.fh)
+        cmd = [PIGZ, "-6", "-p", str(threads)] if PIGZ else ["gzip", "-6"]
+        self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=self.fh)
         self.tar = tarfile.open(fileobj=self.proc.stdin, mode="w|", format=tarfile.GNU_FORMAT)
 
     def close(self):
@@ -56,13 +63,13 @@ class Out:
         rc = self.proc.wait()
         self.fh.close()
         if rc:
-            raise RuntimeError(f"pigz failed on {self.path} (rc={rc})")
+            raise RuntimeError(f"compression failed on {self.path} (rc={rc})")
 
 
 def repack(src, outdir, splits, threads):
     """Stream `src` into outdir/<access>/<split>.tar.gz. Returns the report dict."""
     outs, mosaics, keyfiles, skipped = {}, defaultdict(set), defaultdict(Counter), Counter()
-    dec = subprocess.Popen(["pigz", "-dc", str(src)], stdout=subprocess.PIPE)
+    dec = subprocess.Popen([PIGZ or "gzip", "-dc", str(src)], stdout=subprocess.PIPE)
     with tarfile.open(fileobj=dec.stdout, mode="r|") as tin:
         for m in tin:
             parts = PurePosixPath(m.name).parts
@@ -93,7 +100,7 @@ def repack(src, outdir, splits, threads):
             if m.isfile() and len(parts) == i + 2 and parts[-1] in KEY_FILES:
                 keyfiles[key][parts[-1]] += 1
     if dec.wait():
-        raise RuntimeError(f"pigz -dc failed on {src}")
+        raise RuntimeError(f"decompression failed on {src}")
     for o in outs.values():
         o.close()
     return {
@@ -170,6 +177,10 @@ def main():
                 raise RuntimeError("; ".join(errors))
 
             if not a.no_upload:
+                work.mkdir(parents=True, exist_ok=True)
+                lock = open(work / "upload.lock", "w")
+                fcntl.flock(lock, fcntl.LOCK_EX)                           # one upload at a time per machine
+                t2 = time.time()
                 for access, repo in (("open", a.repo), ("restricted", a.restricted_repo)):
                     shutil.copy(meta, outdir / access / "gnn_meta.json")
                     api.upload_folder(folder_path=outdir / access, path_in_repo=cell, repo_id=repo,
@@ -181,6 +192,7 @@ def main():
                         if remote.get(f"{cell}/{s}.tar.gz") != local:
                             raise RuntimeError(f"{repo}:{cell}/{s}.tar.gz remote size {remote.get(f'{cell}/{s}.tar.gz')} != {local}")
                     log("uploaded", repo, cell)
+                lock.close()
                 for access in ("open", "restricted"):                       # keep val + test for the baselines
                     keep = work / "keep" / access / cell
                     keep.mkdir(parents=True, exist_ok=True)
@@ -188,8 +200,7 @@ def main():
                         shutil.move(outdir / access / f"{s}.tar.gz", keep / f"{s}.tar.gz")
                 shutil.rmtree(outdir)
                 src.unlink()
-            report.update(cell=cell, seconds={"download": round(t1 - t0), "repack": round(t2 - t1),
-                                              "upload": round(time.time() - t2)},
+            report.update(cell=cell, seconds={"download": round(t1 - t0), "upload": round(time.time() - t2)},
                           uploaded=not a.no_upload)
             marker.parent.mkdir(parents=True, exist_ok=True)
             marker.write_text(json.dumps(report, indent=1))
