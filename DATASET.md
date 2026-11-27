@@ -2,8 +2,8 @@
 
 File-level documentation of the dataset described in *From LEGO to HERO: A
 Difficulty-Controlled Synthetic Dataset for Reassembling Fragmented Heritage*
-(DH2027 short paper proposal). The paper gives the design; this page gives the
-structure. Numbers were measured on the published archives on 23 November 2026.
+(DH2027 proposal). The paper gives the design; this page gives the structure. Numbers
+were measured on 23 November 2026 on all 5,000 paintings (open and restricted).
 
 Dataset: <https://huggingface.co/datasets/icimathieu/lego2hero>
 
@@ -14,14 +14,18 @@ Dataset: <https://huggingface.co/datasets/icimathieu/lego2hero>
 - [5. Outline encoding](#5-outline-encoding)
 - [6. Axes](#6-axes)
 - [7. Numbers](#7-numbers)
-- [8. Known issues](#8-known-issues)
-- [9. Regenerating](#9-regenerating)
+- [8. Evaluation](#8-evaluation)
+- [9. Known issues](#9-known-issues)
+- [10. Regenerating](#10-regenerating)
 
 ## 1. Layout
 
 ```
-<cut pattern>/<k>/<level>.tar.gz          40 archives, 222 GB
-<cut pattern>/<k>/<level>.gnn_meta.json   array sizes for that archive
+<cut pattern>/<k>/<level>/train.tar.gz    120 archives (40 cells x 3 splits)
+<cut pattern>/<k>/<level>/val.tar.gz
+<cut pattern>/<k>/<level>/test.tar.gz
+<cut pattern>/<k>/<level>/gnn_meta.json   array sizes for that level
+splits.csv                                mosaic -> split (train | val | test), access (open | restricted)
 provenance.csv                            mosaic -> WikiArt source image
 LEGACY_DO_NOT_USE/                        v1 (June 2026), withdrawn, kept for the record
 
@@ -30,8 +34,25 @@ k             k02 | k03 | k05 | k10-15
 level         L0_explode | L1_translation | L2_rotation | L3_light | L4_strong
 ```
 
-An archive unpacks to `<level>/mosaic_<uuid>/`, 5,000 folders. The `<uuid>` is the
-same in all 40 archives for the same painting.
+An archive unpacks to `mosaic_<uuid>/` folders. The `<uuid>` is the same in every cell
+for the same painting.
+
+**Split.** The 5,000 paintings are split once: 4,000 train, 500 val, 500 test,
+stratified by painter (`scripts/tools/make_splits.py`). A painting keeps its split in
+all 8 configurations and 5 levels, so no test painting is seen in training, whatever
+the configuration.
+
+**Access.** 954 paintings are by five painters who died after 1955 (Konchalovsky,
+Picasso, Chagall, Saryan, Dalí) and may still be in copyright. Their mosaics
+(`access = restricted` in `splits.csv`) are not in the open repository; they are
+available on request, for non-commercial research, in
+<https://huggingface.co/datasets/icimathieu/lego2hero-restricted>, with the same layout.
+
+| | train | val | test | paintings | instances |
+|---|---|---|---|---|---|
+| open (`icimathieu/lego2hero`) | 3,236 | 406 | 404 | 4,046 | 161,840 |
+| restricted (on request) | 764 | 94 | 96 | 954 | 38,160 |
+| all | 4,000 | 500 | 500 | 5,000 | 200,000 |
 
 ## 2. One instance
 
@@ -160,7 +181,47 @@ Wear, measured on the first mosaics of three archives (`k10-15`): mean area lost
 fragment 3.7 % at `L3_light` and 6.9 % at `L4_strong` in `poly_balanced`, 9.8 % at
 `L4_strong` in `mono_compact`.
 
-## 8. Known issues
+## 8. Evaluation
+
+Scores are reported on the test split; the validation split is for model selection.
+
+| Task | Input | Reference | Measure |
+|---|---|---|---|
+| Segmentation | `source.png` | `source_yolo.txt` | mask mAP50–95 |
+| Adjacency | fragments (crops, or nodes of `graph_fragments.json`) | edges of `graph_complete.json` | precision, recall, F1 on edges, pooled over mosaics |
+| Pose | fragments in `source.png` | `gt_layout.json` | share of fragments **placed**, share of mosaics **solved** |
+
+- A pose is the rigid motion that takes a fragment from `source.png` to the assembly:
+  `p_assembly = R(rot_deg) · p_source + (tx, ty)`, in pixels, `rot_deg`
+  counter-clockwise on screen. The assembly frame is free: the predicted layout is
+  aligned on the ground truth on one of its fragments, the one that places the most
+  others, so that one misplaced fragment does not spoil the rest.
+- A fragment is **placed** when its centre is then within 1 stud (40 px, about 1 % of
+  the side) of its true position and its rotation within 2°; a fragment that agrees
+  with no other one is not placed. A mosaic is **solved** when all its fragments are
+  placed.
+- Fragments missing from the input (L4) and the edges that involve them are left out.
+- Predicting every pair as adjacent already scores a high F1 when k is small (1.00 at
+  k = 2): always compare an adjacency score with this *all-pairs* reference.
+
+```bash
+# predictions: one JSON object per line
+#   {"mosaic": "mosaic_<uuid>", "edges": [[0, 3], [1, 2]], "poses": {"0": [rot_deg, tx, ty], ...}}
+python scripts/evaluation/evaluate.py --gt poly_balanced/k10-15/L2_rotation/test.tar.gz --pred pred.jsonl
+
+# baselines without learning (on an unpacked archive)
+python scripts/evaluation/baselines.py --data test/ --method all_pairs --out pred.jsonl
+python scripts/evaluation/baselines.py --data test/ --method greedy --rotations --out pred.jsonl
+
+# the baseline table of the paper: every cell of the test split
+python scripts/evaluation/run_baselines.py --work output/eval --out output/stats/baselines.json
+```
+
+The greedy assembler works on the stud grid (40 px studs, 96-stud frame, rotations
+close to quarter turns) and reads the reference masks: it is a reference point for the
+dataset, not a method for real fragments.
+
+## 9. Known issues
 
 1. **`poly_balanced` was generated with one random seed for all mosaics.** Its cuts
    differ between mosaics, because they follow tiles that depend on the image, but
@@ -171,23 +232,22 @@ fragment 3.7 % at `L3_light` and 6.9 % at `L4_strong` in `poly_balanced`, 9.8 % 
    (`curriculum.py --seed-mode uid`, the default); `mono_compact` was regenerated
    with it on 27–29 July 2026, `poly_balanced` was not.
 2. **`mono_compact` has few distinct cuts when k is small**: 13 at `k02`, 433 at
-   `k03`, 2,935 at `k05`. Keep mosaics that share a cut on the same side of a
-   train/test split. `k02` and `k03` are lower bounds, not training sets.
+   `k03`, 2,935 at `k05`. The split is by painting, so in `k02` and `k03` the same cut
+   recurs across splits. `k02` and `k03` are lower bounds, not training sets.
 3. **With two fragments, adjacency prediction is trivial.** Only pose can be scored.
-4. **`poly_balanced` archives contain macOS `._*` files.** Extract with
-   `tar --exclude='._*' -xzf …`.
-5. **`source.png` is large.** L0: 6,912 to 16,128 px square (most `mono_compact/k10-15`
+4. **`source.png` is large.** L0: 6,912 to 16,128 px square (most `mono_compact/k10-15`
    canvases are 16,128 px). L1–L4: 4,096 px wide, 4,096 to about 15,700 px high. The
    L0 canvas is larger because the exploded view dilates the layout by at least 1.8.
    Read `canvas_size` in `gt_layout.json`, and with Pillow set
    `Image.MAX_IMAGE_PIXELS = None`.
-6. **One source image occurs twice**, hence 4,999 distinct cuts in `poly_balanced`.
-7. **The node features are computed on the exact masks**, in the assembled frame, then
+5. **One source image occurs twice**, hence 4,999 distinct cuts in `poly_balanced`.
+   Both copies are in the training split.
+6. **The node features are computed on the exact masks**, in the assembled frame, then
    made rotation-invariant. They are not recomputed from `source.png`: masks produced
    by a detector will be noisier.
-8. **Notes inside the JSON files and `degradation.md` are in French.**
+7. **Notes inside the JSON files and `degradation.md` are in French.**
 
-## 9. Regenerating
+## 10. Regenerating
 
 ```bash
 # 1. paintings -> mosaics (the stream is read in order; nothing is downloaded in full)

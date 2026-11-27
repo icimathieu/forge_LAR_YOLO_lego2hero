@@ -14,9 +14,9 @@ from the brick grid, not annotated.
 
 | | |
 |---|---|
-| Dataset | <https://huggingface.co/datasets/icimathieu/lego2hero> (40 archives, 222 GB) |
-| Dataset reference | [`DATASET.md`](DATASET.md): files, fields, arrays, numbers, known issues |
-| Paper | *From LEGO to HERO: A Difficulty-Controlled Synthetic Dataset for Reassembling Fragmented Heritage* (short paper proposal, DH2027) |
+| Dataset | <https://huggingface.co/datasets/icimathieu/lego2hero> (fixed train / val / test split; 954 paintings possibly in copyright are in a [complement on request](https://huggingface.co/datasets/icimathieu/lego2hero-restricted)) |
+| Dataset reference | [`DATASET.md`](DATASET.md): files, fields, arrays, numbers, split, evaluation, known issues |
+| Paper | *From LEGO to HERO: A Difficulty-Controlled Synthetic Dataset for Reassembling Fragmented Heritage* (proposal, DH2027) |
 
 ### Repository layout
 
@@ -41,6 +41,9 @@ from the brick grid, not annotated.
     ├── features/                 3. fragment mask → node features (also runs on real fragments)
     │   ├── fragment_features.py  outline encoding, canonical frame, per-side features
     │   └── collate.py            gnn_ready.npz, padded and ragged arrays
+    ├── evaluation/               4. scoring
+    │   ├── evaluate.py           adjacency F1, share of fragments placed, share of mosaics solved
+    │   └── baselines.py          references without learning (all pairs, greedy assembler)
     ├── analysis/                 statistics and figure of the paper
     │   ├── stats_dataset.py · peek_archive.py · hf_sizes.py    measures on the published archives
     │   ├── stats_repair.py       the same measures on real fragments (RePAIR)
@@ -49,6 +52,7 @@ from the brick grid, not annotated.
     │   └── extract_examples.py · make_fig_instance.py
     └── tools/                    publication and quality control
         ├── hf_upload.py · hf_export_tars.py                    upload to the HuggingFace Hub
+        ├── make_splits.py · hf_resplit.py                      fixed split by painting, archives per split
         ├── weekend_full_matrix.sh · mono_regen_matrix.sh       the full generation runs
         └── qa_sample_hf.py · qa_contact_sheets.py · qa_overlays.py   visual checks
 ```
@@ -60,21 +64,23 @@ Generated data go to `output/`, which is not versioned.
 ```
 icimathieu/lego2hero                        on the HuggingFace Hub
 ├── README.md                               dataset card
+├── splits.csv                              mosaic → train / val / test, open / restricted
 ├── provenance.csv                          mosaic → WikiArt source image
 ├── poly_balanced/                          cut pattern: variable tiles, fragments of equal size
 │   ├── k02/                                fragments per mosaic: 2
-│   │   ├── L0_explode.tar.gz               level 0: exploded view
-│   │   ├── L1_translation.tar.gz           level 1: random placement
-│   │   ├── L2_rotation.tar.gz              level 2: + rotation
-│   │   ├── L3_light.tar.gz                 level 3: + light wear
-│   │   ├── L4_strong.tar.gz                level 4: + strong wear, missing fragments
-│   │   └── L*.gnn_meta.json                array sizes of each archive
+│   │   ├── L0_explode/                     level 0: exploded view
+│   │   │   ├── train.tar.gz · val.tar.gz · test.tar.gz     3,236 · 406 · 404 mosaics
+│   │   │   └── gnn_meta.json               array sizes for that level
+│   │   ├── L1_translation/                 level 1: random placement
+│   │   ├── L2_rotation/                    level 2: + rotation
+│   │   ├── L3_light/                       level 3: + light wear
+│   │   └── L4_strong/                      level 4: + strong wear, missing fragments
 │   ├── k03/ · k05/ · k10-15/               same content
 ├── mono_compact/                           cut pattern: 1×1 tiles, band-shaped fragments
 │   └── k02/ · k03/ · k05/ · k10-15/        same content
 └── LEGACY_DO_NOT_USE/                      first version, withdrawn
 
-one archive → <level>/mosaic_<uuid>/        5,000 folders; the same <uuid> in all 40 archives
+one archive → mosaic_<uuid>/                the same <uuid> in every cell for the same painting
     ├── target.png                          the assembled mosaic (ground truth)
     ├── source.png                          the scattered fragments (input)
     ├── source_yolo.txt                     one polygon per fragment
@@ -86,7 +92,8 @@ one archive → <level>/mosaic_<uuid>/        5,000 folders; the same <uuid> in 
     └── degradation.md                      wear report
 ```
 
-Fields, array shapes and known issues are in [`DATASET.md`](DATASET.md).
+Fields, array shapes, the split, the evaluation protocol and known issues are in
+[`DATASET.md`](DATASET.md).
 
 ### Quick start
 
@@ -102,6 +109,10 @@ uv run python scripts/mosaic2fragments/curriculum.py --inputs-glob 'output/demo_
 
 # 3. arrays, one level at a time
 for L in output/demo/balanced/L*_*; do uv run python scripts/features/collate.py --dataset "$L"; done
+
+# 4. score predictions (here a baseline) against the ground truth
+uv run python scripts/evaluation/baselines.py --data output/demo/balanced/L1_translation --method greedy --out pred.jsonl
+uv run python scripts/evaluation/evaluate.py --gt output/demo/balanced/L1_translation --pred pred.jsonl
 ```
 
 ### Licence and credits
@@ -126,9 +137,9 @@ entre fragments, pose) sont déduites de la grille de briques, sans annotation m
 
 | | |
 |---|---|
-| Jeu de données | <https://huggingface.co/datasets/icimathieu/lego2hero> (40 archives, 222 Go) |
-| Référence du jeu de données | [`DATASET.md`](DATASET.md) (en anglais) : fichiers, champs, tableaux, chiffres, problèmes connus |
-| Article | *From LEGO to HERO: A Difficulty-Controlled Synthetic Dataset for Reassembling Fragmented Heritage* (proposition de short paper, DH2027) |
+| Jeu de données | <https://huggingface.co/datasets/icimathieu/lego2hero> (découpage train / val / test fixe ; 954 peintures peut-être encore sous droits sont dans un [complément sur demande](https://huggingface.co/datasets/icimathieu/lego2hero-restricted)) |
+| Référence du jeu de données | [`DATASET.md`](DATASET.md) (en anglais) : fichiers, champs, tableaux, chiffres, découpage, évaluation, problèmes connus |
+| Article | *From LEGO to HERO: A Difficulty-Controlled Synthetic Dataset for Reassembling Fragmented Heritage* (proposition, DH2027) |
 
 ### Structure du dépôt
 
@@ -153,6 +164,9 @@ entre fragments, pose) sont déduites de la grille de briques, sans annotation m
     ├── features/                 3. masque de fragment → descripteurs de nœud (vaut aussi pour des fragments réels)
     │   ├── fragment_features.py  encodage du contour, repère canonique, descripteurs par côté
     │   └── collate.py            gnn_ready.npz, tableaux complétés et tableaux à longueur variable
+    ├── evaluation/               4. évaluation
+    │   ├── evaluate.py           F1 d'adjacence, part des fragments placés, part des mosaïques résolues
+    │   └── baselines.py          références sans apprentissage (toutes les paires, assemblage glouton)
     ├── analysis/                 statistiques et figure de l'article
     │   ├── stats_dataset.py · peek_archive.py · hf_sizes.py    mesures sur les archives publiées
     │   ├── stats_repair.py       les mêmes mesures sur des fragments réels (RePAIR)
@@ -161,6 +175,7 @@ entre fragments, pose) sont déduites de la grille de briques, sans annotation m
     │   └── extract_examples.py · make_fig_instance.py
     └── tools/                    publication et contrôle qualité
         ├── hf_upload.py · hf_export_tars.py                    envoi sur le HuggingFace Hub
+        ├── make_splits.py · hf_resplit.py                      découpage fixe par peinture, archives par sous-ensemble
         ├── weekend_full_matrix.sh · mono_regen_matrix.sh       les générations complètes
         └── qa_sample_hf.py · qa_contact_sheets.py · qa_overlays.py   contrôles visuels
 ```
@@ -172,21 +187,23 @@ Les données générées vont dans `output/`, qui n'est pas versionné.
 ```
 icimathieu/lego2hero                        sur le HuggingFace Hub
 ├── README.md                               carte du jeu de données
+├── splits.csv                              mosaïque → train / val / test, open / restricted
 ├── provenance.csv                          mosaïque → image WikiArt d'origine
 ├── poly_balanced/                          motif de découpe : tuiles variables, fragments de taille égale
 │   ├── k02/                                fragments par mosaïque : 2
-│   │   ├── L0_explode.tar.gz               niveau 0 : vue éclatée
-│   │   ├── L1_translation.tar.gz           niveau 1 : placement aléatoire
-│   │   ├── L2_rotation.tar.gz              niveau 2 : + rotation
-│   │   ├── L3_light.tar.gz                 niveau 3 : + usure légère
-│   │   ├── L4_strong.tar.gz                niveau 4 : + usure forte, fragments manquants
-│   │   └── L*.gnn_meta.json                tailles des tableaux de chaque archive
+│   │   ├── L0_explode/                     niveau 0 : vue éclatée
+│   │   │   ├── train.tar.gz · val.tar.gz · test.tar.gz     3 236 · 406 · 404 mosaïques
+│   │   │   └── gnn_meta.json               tailles des tableaux de ce niveau
+│   │   ├── L1_translation/                 niveau 1 : placement aléatoire
+│   │   ├── L2_rotation/                    niveau 2 : + rotation
+│   │   ├── L3_light/                       niveau 3 : + usure légère
+│   │   └── L4_strong/                      niveau 4 : + usure forte, fragments manquants
 │   ├── k03/ · k05/ · k10-15/               même contenu
 ├── mono_compact/                           motif de découpe : tuiles 1×1, fragments en bandes
 │   └── k02/ · k03/ · k05/ · k10-15/        même contenu
 └── LEGACY_DO_NOT_USE/                      première version, retirée
 
-une archive → <niveau>/mosaic_<uuid>/       5 000 dossiers ; le même <uuid> dans les 40 archives
+une archive → mosaic_<uuid>/                le même <uuid> dans toutes les cases pour une même peinture
     ├── target.png                          la mosaïque assemblée (vérité terrain)
     ├── source.png                          les fragments dispersés (entrée)
     ├── source_yolo.txt                     un polygone par fragment
@@ -198,8 +215,8 @@ une archive → <niveau>/mosaic_<uuid>/       5 000 dossiers ; le même <uuid> d
     └── degradation.md                      rapport d'usure
 ```
 
-Les champs, les dimensions des tableaux et les problèmes connus sont dans
-[`DATASET.md`](DATASET.md).
+Les champs, les dimensions des tableaux, le découpage, le protocole d'évaluation et les
+problèmes connus sont dans [`DATASET.md`](DATASET.md).
 
 ### Démarrage rapide
 
@@ -215,6 +232,10 @@ uv run python scripts/mosaic2fragments/curriculum.py --inputs-glob 'output/demo_
 
 # 3. tableaux, un niveau à la fois
 for L in output/demo/balanced/L*_*; do uv run python scripts/features/collate.py --dataset "$L"; done
+
+# 4. évaluer des prédictions (ici une référence sans apprentissage) contre la vérité terrain
+uv run python scripts/evaluation/baselines.py --data output/demo/balanced/L1_translation --method greedy --out pred.jsonl
+uv run python scripts/evaluation/evaluate.py --gt output/demo/balanced/L1_translation --pred pred.jsonl
 ```
 
 ### Licence et crédits
