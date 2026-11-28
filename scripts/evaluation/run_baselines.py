@@ -30,11 +30,13 @@ KS = ["k02", "k03", "k05", "k10-15"]
 LEVELS = ["L0_explode", "L1_translation", "L2_rotation", "L3_light", "L4_strong"]
 
 
-def run(method, data, pred, jobs, rotations=False, limit=None):
+def run(method, data, pred, jobs, rotations=False, limit=None, allowed=None):
     cmd = [sys.executable, str(HERE / "baselines.py"), "--data", str(data), "--method", method,
            "--jobs", str(jobs), "--out", str(pred)]
     if rotations:
         cmd.append("--rotations")
+    if allowed:
+        cmd += ["--allowed", str(allowed)]
     if limit:
         cmd += ["--limit", str(limit)]
     t0 = time.time()
@@ -58,6 +60,10 @@ def main():
     ap.add_argument("--cells", nargs="*", help="e.g. poly_balanced/k02/L1_translation (default: all 40)")
     ap.add_argument("--jobs", type=int, default=4)
     ap.add_argument("--limit", type=int, default=None, help="first N mosaics of each archive only")
+    ap.add_argument("--allowed-dir", help="predicted edges of another method, one <cell with __>.jsonl per cell: "
+                    "run only the greedy assembler restricted to those pairs, at every level, stored under --name")
+    ap.add_argument("--name", default="greedy_allowed", help="key of the scores with --allowed-dir")
+    ap.add_argument("--cache-dir", help="Hub cache to read the archives from (kept, not deleted)")
     a = ap.parse_args()
 
     work, out = Path(a.work), Path(a.out)
@@ -67,8 +73,15 @@ def main():
         if cell in results:
             continue
         level = cell.split("/")[-1]
+        allowed = None
+        if a.allowed_dir:
+            allowed = Path(a.allowed_dir) / (cell.replace("/", "__") + ".jsonl")
+            if not allowed.exists():
+                print("no predicted edges yet:", cell, flush=True)
+                continue
         try:
-            tar = hf_hub_download(a.repo, f"{cell}/{a.split}.tar.gz", repo_type="dataset", local_dir=work / "dl")
+            where = {"cache_dir": a.cache_dir} if a.cache_dir else {"local_dir": work / "dl"}
+            tar = hf_hub_download(a.repo, f"{cell}/{a.split}.tar.gz", repo_type="dataset", **where)
         except EntryNotFoundError:
             print("not on the Hub yet:", cell, flush=True)
             continue
@@ -79,8 +92,15 @@ def main():
             t.extractall(data, filter="data")
         pred = work / "pred" / (cell.replace("/", "__") + "__{}.jsonl")
         pred.parent.mkdir(parents=True, exist_ok=True)
-        r = {"split": a.split, "all_pairs": run("all_pairs", data, str(pred).format("all_pairs"), a.jobs, limit=a.limit)}
-        if level == "L0_explode":
+        if allowed:
+            r = {"split": a.split, a.name: run("greedy", data, str(pred).format(a.name), a.jobs,
+                                               rotations=level not in ("L0_explode", "L1_translation"),
+                                               limit=a.limit, allowed=allowed)}
+        else:
+            r = {"split": a.split, "all_pairs": run("all_pairs", data, str(pred).format("all_pairs"), a.jobs, limit=a.limit)}
+        if allowed:
+            pass
+        elif level == "L0_explode":
             r["implode"] = run("implode", data, str(pred).format("implode"), a.jobs, limit=a.limit)
         else:
             r["greedy"] = run("greedy", data, str(pred).format("greedy"), a.jobs,
@@ -90,7 +110,8 @@ def main():
         out.write_text(json.dumps(results, indent=1, sort_keys=True))
         print(cell, json.dumps(r), flush=True)
         shutil.rmtree(data)
-        Path(tar).unlink()
+        if not a.cache_dir:
+            Path(tar).unlink()
     missing = [c for c in cells if c not in results]
     print(f"{len(results)} cells scored; {len(missing)} left", flush=True)
 

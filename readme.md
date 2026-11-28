@@ -45,6 +45,7 @@ from the brick grid, not annotated.
     │   ├── evaluate.py           adjacency F1, share of fragments placed, share of mosaics solved
     │   ├── baselines.py          references without learning (all pairs, greedy assembler)
     │   ├── run_baselines.py      every cell of the test split → table of scores
+    │   ├── dino_adjacency.py     adjacency from pretrained DINOv3 features, without training
     │   └── seg_baseline.py       segmentation baseline (YOLO11n-seg): prep, train, eval
     ├── analysis/                 statistics and figure of the paper
     │   ├── stats_dataset.py · peek_archive.py · hf_sizes.py    measures on the published archives
@@ -171,6 +172,7 @@ entre fragments, pose) sont déduites de la grille de briques, sans annotation m
     │   ├── evaluate.py           F1 d'adjacence, part des fragments placés, part des mosaïques résolues
     │   ├── baselines.py          références sans apprentissage (toutes les paires, assemblage glouton)
     │   ├── run_baselines.py      toutes les cases du split de test → tableau des scores
+    │   ├── dino_adjacency.py     adjacence à partir des descripteurs DINOv3 pré-entraînés, sans entraînement
     │   └── seg_baseline.py       baseline de segmentation (YOLO11n-seg) : prep, train, eval
     ├── analysis/                 statistiques et figure de l'article
     │   ├── stats_dataset.py · peek_archive.py · hf_sizes.py    mesures sur les archives publiées

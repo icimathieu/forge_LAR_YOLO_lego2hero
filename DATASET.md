@@ -225,6 +225,10 @@ python scripts/evaluation/baselines.py --data test/ --method greedy --rotations 
 # the baseline table of the paper: every cell of the test split (300 paintings per cell)
 python scripts/evaluation/run_baselines.py --work output/eval --out output/stats/baselines.json
 
+# pretrained features: adjacency from DINOv3, then the greedy assembler restricted to the predicted pairs
+uv run --with torch --with timm --with opencv-python-headless python scripts/evaluation/dino_adjacency.py --work output/dino --out dino.json
+python scripts/evaluation/run_baselines.py --work output/eval --out dino_greedy.json --allowed-dir output/dino/pred --name dino_greedy
+
 # segmentation baseline (YOLO11n-seg): prepare a cell, train, score on the test split of another cell
 uv run --with ultralytics python scripts/evaluation/seg_baseline.py prep  --cell poly_balanced/k10-15/L0_explode --out ds
 uv run --with ultralytics python scripts/evaluation/seg_baseline.py train --data ds/poly_balanced__k10-15__L0_explode/data.yaml --name L0

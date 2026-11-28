@@ -2,7 +2,7 @@
 """Non-learned baselines for LEGO2HERO, in the prediction format of evaluate.py.
 
     python scripts/evaluation/baselines.py --data <dir of mosaic_*/> --out pred.jsonl
-        --method {all_pairs,implode,greedy} [--rotations] [--limit N] [--jobs N]
+        --method {all_pairs,implode,greedy} [--rotations] [--allowed edges.jsonl] [--limit N] [--jobs N]
 
 Each baseline reads only what a solver is given: `source.png`, the fragment masks of
 `source_yolo.txt` (line k = k-th node of `graph_fragments.json`) and the node ids.
@@ -17,7 +17,9 @@ Nothing is read from `graph_complete.json`, `gt_layout.json`, `target.png` or
              to one colour per stud (after estimating its tilt, with --rotations);
              clusters are then merged greedily at the relative offset (and quarter
              turn) whose contact is longest and most alike in colour, without
-             overlap and inside a 96 x 96 frame.
+             overlap and inside a 96 x 96 frame. With --allowed, two clusters may be
+             merged only if they hold a pair predicted adjacent by another method
+             (e.g. dino_adjacency.py): the poses of a two-stage pipeline.
 
 The greedy assembler exploits what is known of the bench: the stud grid (40 px), the
 96-stud frame, rotations close to quarter turns. Real fragments offer none of this.
@@ -222,10 +224,21 @@ def join(a, b, k, dy, dx):
     return Cluster(occ, col, members)
 
 
-def assemble(grids, turns):
-    """Greedy agglomeration. Returns {i: (quarter turns, row, col)} in one common frame."""
+def assemble(grids, turns, allowed=None):
+    """Greedy agglomeration. Returns {i: (quarter turns, row, col)} in one common frame.
+
+    allowed: optional set of fragment pairs (i, j), i < j, predicted adjacent by another method;
+    two groups may then be joined only if they hold such a pair."""
     clusters = {i: Cluster(occ, col, {i: (0, 0, 0) + occ.shape}) for i, (occ, col) in enumerate(grids)}
-    joins = {(i, j): best_join(clusters[i], clusters[j], turns) for i in clusters for j in clusters if i < j}
+    none = (-np.inf, 0, 0, 0)
+
+    def may(a, b):
+        return allowed is None or any((min(x, y), max(x, y)) in allowed for x in a.members for y in b.members)
+
+    def bj(a, b):
+        return best_join(a, b, turns) if may(a, b) else none
+
+    joins = {(i, j): bj(clusters[i], clusters[j]) for i in clusters for j in clusters if i < j}
     while len(clusters) > 1:
         (i, j), (score, k, dy, dx) = max(joins.items(), key=lambda kv: kv[1][0])
         if not np.isfinite(score):
@@ -233,8 +246,7 @@ def assemble(grids, turns):
         merged = join(clusters.pop(i), clusters.pop(j), k, dy, dx)
         joins = {p: v for p, v in joins.items() if i not in p and j not in p}
         for o in clusters:
-            joins[(min(o, i), max(o, i))] = (best_join(clusters[o], merged, turns) if o < i
-                                             else best_join(merged, clusters[o], turns))
+            joins[(min(o, i), max(o, i))] = (bj(clusters[o], merged) if o < i else bj(merged, clusters[o]))
         clusters[i] = merged
     placed, shift = {}, 0
     for cl in clusters.values():                                # leftovers side by side, apart
@@ -272,7 +284,7 @@ def pose(M, t, shape, q, r, c):
 
 
 def solve(args):
-    d, method, rotations = args
+    d, method, rotations, allowed = args
     ids, polys, (cw, ch) = read_instance(d)
     out = {"mosaic": Path(d).name}
     n = len(ids)
@@ -291,7 +303,10 @@ def solve(args):
         img = cv2.imread(str(Path(d) / "source.png"), cv2.IMREAD_COLOR)
         frames = [stud_grid(img, p, tilt(img, p) if rotations else 0.0) for p in polys]
         del img
-        placed = assemble(colour_features([f[:2] for f in frames]), range(4) if rotations else (0,))
+        if allowed is not None:                                 # node_id pairs -> indices of `ids`
+            index = {v: i for i, v in enumerate(ids)}
+            allowed = {tuple(sorted((index[a], index[b]))) for a, b in allowed if a in index and b in index}
+        placed = assemble(colour_features([f[:2] for f in frames]), range(4) if rotations else (0,), allowed)
     out["edges"] = [[ids[i], ids[j]] for i, j in contacts([f[:2] for f in frames], placed)]
     out["poses"] = {str(ids[i]): pose(frames[i][2], frames[i][3], frames[i][0].shape, *placed[i]) for i in range(n)}
     return out
@@ -311,12 +326,21 @@ def main():
     ap.add_argument("--data", required=True, help="directory holding mosaic_*/ (an extracted archive)")
     ap.add_argument("--method", required=True, choices=["all_pairs", "implode", "greedy"])
     ap.add_argument("--rotations", action="store_true", help="greedy: estimate tilts and try the four quarter turns (levels L2-L4)")
+    ap.add_argument("--allowed", help="greedy: JSON lines of predicted edges ({mosaic, edges}); only groups "
+                    "holding a predicted pair may be joined")
     ap.add_argument("--limit", type=int, help="first N mosaics only")
     ap.add_argument("--jobs", type=int, default=1)
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
     dirs = sorted(p for p in Path(a.data).rglob("mosaic_*") if (p / "source_yolo.txt").exists())[:a.limit]
-    tasks = [(str(p), a.method, a.rotations) for p in dirs]
+    allowed = None
+    if a.allowed:
+        allowed = {}
+        for line in open(a.allowed):
+            if line.strip():
+                r = json.loads(line)
+                allowed[r["mosaic"]] = {tuple(e) for e in r.get("edges", [])}
+    tasks = [(str(p), a.method, a.rotations, None if allowed is None else allowed.get(p.name, set())) for p in dirs]
     failed = 0
     with open(a.out, "w") as f, Pool(a.jobs) as pool:
         for r in pool.imap(safe_solve, tasks, chunksize=1):
