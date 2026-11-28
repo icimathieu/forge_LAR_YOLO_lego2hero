@@ -3,7 +3,7 @@
 File-level documentation of the dataset described in *From LEGO to HERO: A
 Difficulty-Controlled Synthetic Dataset for Reassembling Fragmented Heritage*
 (DH2027 proposal). The paper gives the design; this page gives the structure. Numbers
-were measured on 28 November 2026 on the published archives of release v4.
+were measured on 28 November 2026 on the published archives.
 
 Dataset: <https://huggingface.co/datasets/icimathieu/lego2hero-v4>
 
@@ -17,7 +17,6 @@ Dataset: <https://huggingface.co/datasets/icimathieu/lego2hero-v4>
 - [8. Evaluation](#8-evaluation)
 - [9. Known issues](#9-known-issues)
 - [10. Regenerating](#10-regenerating)
-- [11. Earlier release (v3)](#11-earlier-release-v3)
 
 ## 1. Layout
 
@@ -291,23 +290,3 @@ is seeded by the mosaic identifier (`curriculum.py --seed-mode uid`, the default
 
 The numbers of section 7 were produced by `scripts/analysis/stats_dataset.py` on the
 published archives.
-
-## 11. Earlier release (v3)
-
-[`icimathieu/lego2hero-v3-legacy`](https://huggingface.co/datasets/icimathieu/lego2hero-v3-legacy)
-holds the previous release, kept for the record: same generator, same file format, same
-layout of archives. It differs from v4 on three points.
-
-- The **same 5,000 paintings** recur in the eight configurations (200,000 instances),
-  with one split by painting, 4,000 / 500 / 500, valid for all configurations
-  (`scripts/tools/make_splits.py`, `scripts/tools/hf_resplit.py`).
-- 954 of these paintings are by five painters who died after 1955 and may still be in
-  copyright. They are not in the repository (4,046 paintings, 161,840 instances remain);
-  they are kept in a private repository and are available from the authors on request,
-  for non-commercial research.
-- `poly_balanced` was generated with **one random seed for all mosaics**: `k10-15`
-  always has 13 fragments, missing fragments at L4 number 0 or 2, and rotations follow
-  a handful of sequences.
-
-`scripts/tools/weekend_full_matrix.sh`, `scripts/tools/mono_regen_matrix.sh` and
-`scripts/analysis/recover_provenance.py` belong to that release.

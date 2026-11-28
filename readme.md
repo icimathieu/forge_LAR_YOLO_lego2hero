@@ -15,7 +15,6 @@ from the brick grid, not annotated.
 | | |
 |---|---|
 | Dataset | <https://huggingface.co/datasets/icimathieu/lego2hero-v4> (painters who died before 1956, different paintings in each configuration, fixed train / val / test split) |
-| Earlier release | [`lego2hero-v3-legacy`](https://huggingface.co/datasets/icimathieu/lego2hero-v3-legacy), superseded: see [`DATASET.md`](DATASET.md), section 11 |
 | Dataset reference | [`DATASET.md`](DATASET.md): files, fields, arrays, numbers, split, evaluation, known issues |
 | Paper | *From LEGO to HERO: A Difficulty-Controlled Synthetic Dataset for Reassembling Fragmented Heritage* (proposal, DH2027) |
 
@@ -57,8 +56,6 @@ from the brick grid, not annotated.
         ├── v4_inputs.py · v4_artists_pd.json                   selection of the paintings, configurations, split
         ├── v4_matrix.sh · hf_export_splits.py                  the whole generation, archives per split
         ├── hf_upload.py · hf_export_tars.py                    upload to the HuggingFace Hub
-        ├── make_splits.py · hf_resplit.py                      earlier release (v3): split, archives per split
-        ├── weekend_full_matrix.sh · mono_regen_matrix.sh       earlier release (v3): the generation runs
         └── qa_sample_hf.py · qa_contact_sheets.py · qa_overlays.py   visual checks
 ```
 
@@ -144,7 +141,6 @@ entre fragments, pose) sont déduites de la grille de briques, sans annotation m
 | | |
 |---|---|
 | Jeu de données | <https://huggingface.co/datasets/icimathieu/lego2hero-v4> (peintres morts avant 1956, peintures différentes dans chaque configuration, découpage train / val / test fixe) |
-| Version précédente | [`lego2hero-v3-legacy`](https://huggingface.co/datasets/icimathieu/lego2hero-v3-legacy), remplacée : voir [`DATASET.md`](DATASET.md), section 11 |
 | Référence du jeu de données | [`DATASET.md`](DATASET.md) (en anglais) : fichiers, champs, tableaux, chiffres, découpage, évaluation, problèmes connus |
 | Article | *From LEGO to HERO: A Difficulty-Controlled Synthetic Dataset for Reassembling Fragmented Heritage* (proposition, DH2027) |
 
@@ -186,8 +182,6 @@ entre fragments, pose) sont déduites de la grille de briques, sans annotation m
         ├── v4_inputs.py · v4_artists_pd.json                   choix des peintures, configurations, découpage
         ├── v4_matrix.sh · hf_export_splits.py                  la génération complète, archives par sous-ensemble
         ├── hf_upload.py · hf_export_tars.py                    envoi sur le HuggingFace Hub
-        ├── make_splits.py · hf_resplit.py                      version précédente (v3) : découpage, archives par sous-ensemble
-        ├── weekend_full_matrix.sh · mono_regen_matrix.sh       version précédente (v3) : les générations
         └── qa_sample_hf.py · qa_contact_sheets.py · qa_overlays.py   contrôles visuels
 ```
 
