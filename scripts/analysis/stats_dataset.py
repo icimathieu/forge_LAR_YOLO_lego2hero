@@ -9,6 +9,8 @@ Per fragment: vertices of the encoded outline, encoding loss, solidity, circular
               aspect ratio, share of reflex vertices, area lost to degradation.
 
 Usage : python stats_dataset.py <archive.tar.gz> <label>      (label e.g. poly_balanced/k10-15/L0)
+        several archives of one cell (train, val, test) may be given, separated by commas;
+        an optional third argument is the output directory.
 Output: output/stats/<label with _>.json  (+ .mosaics.csv)
 """
 import csv
@@ -23,74 +25,78 @@ import numpy as np
 
 from shape_descriptors import describe, summarise
 
-archive, label = Path(sys.argv[1]), sys.argv[2]
+archives, label = [Path(a) for a in sys.argv[1].split(",")], sys.argv[2]
 out = Path(__file__).resolve().parents[2] / "output" / "stats"
 out.mkdir(parents=True, exist_ok=True)
+if len(sys.argv) > 3:
+    out = Path(sys.argv[3])
+    out.mkdir(parents=True, exist_ok=True)
 stem = label.replace("/", "_")
 
 per_mosaic = defaultdict(dict)
 frag = defaultdict(list)
 members = Counter()
 
-with tarfile.open(archive, "r|gz") as tar:
+for archive in archives:
+  with tarfile.open(archive, "r|gz") as tar:
     for m in tar:
-        if not m.isfile():
-            continue
-        parts = Path(m.name).parts
-        if parts[-1].startswith("._"):                 # macOS AppleDouble junk left by `tar` on a Mac
-            members["<AppleDouble ._* junk>"] += 1
-            continue
-        mosaic = next((p for p in parts if p.startswith("mosaic_")), None)
-        if mosaic is None:
-            members["<outside mosaic dirs>/" + parts[-1]] += 1
-            continue
-        rel = "/".join(parts[parts.index(mosaic) + 1:])
-        members["fragments/frag_XX.png" if rel.startswith("fragments/") else rel] += 1
-        if rel == "graph_complete.json":
-            g = json.load(tar.extractfile(m))
-            pm = per_mosaic[mosaic]
-            pm["n_fragments"] = len(g["nodes"])
-            pm["n_missing"] = sum(bool(n.get("missing")) for n in g["nodes"])
-            pm["n_edges"] = len(g["edges"])
-            deg = Counter()
-            for e in g["edges"]:
-                deg[e["src"]] += 1
-                deg[e["dst"]] += 1
-            pm["mean_degree"] = float(np.mean([deg[n["node_id"]] for n in g["nodes"]]))
-            pm["n_pieces"] = int(sum(n["target_info"]["n_pieces"] for n in g["nodes"]))
-            frag["shared_length"] += [e["features"][0] for e in g["edges"]]
-            frag["pieces_per_fragment"] += [n["target_info"]["n_pieces"] for n in g["nodes"]]
-        elif rel == "gt_layout.json":
-            gl = json.load(tar.extractfile(m))
-            pm = per_mosaic[mosaic]
-            pm["canvas_w"], pm["canvas_h"] = gl["canvas_size"]
-            pm["target_w"], pm["target_h"] = gl["target_size"]
-            pm["mean_lost_frac"] = gl["mean_degradation_lost_frac"]
-            areas = []
-            for f in gl["fragments"]:
-                d = describe(f["polygon_raw"], f["polygon_n"])      # polygon_n is the stored encoding
-                frag["lost_frac"].append(f["degradation_lost_frac"])
-                rot = (f.get("source_placement") or {}).get("rotation_deg")
-                if rot is not None:
-                    frag["rotation_deg"].append(rot)
-                if d is None:
-                    continue
-                areas.append(d["area"])
-                for k in ("n_raw", "n_vertices", "solidity", "circularity", "aspect", "reflex_share"):
-                    frag[k].append(d[k])
-                # encoding loss is defined w.r.t. the outline the encoder saw (degraded one)
-                dd = describe(f["polygon_raw_degraded"], f["polygon_n"])
-                if dd is not None:
-                    frag["encoding_loss"].append(dd["encoding_loss"])
-            pm["area_cv"] = float(np.std(areas) / np.mean(areas)) if len(areas) >= 2 else float("nan")
-            sig = json.dumps([f["polygon_raw"] for f in gl["fragments"]], sort_keys=True)
-            pm["cut_signature"] = hashlib.md5(sig.encode()).hexdigest()
+            if not m.isfile():
+                continue
+            parts = Path(m.name).parts
+            if parts[-1].startswith("._"):                 # macOS AppleDouble junk left by `tar` on a Mac
+                members["<AppleDouble ._* junk>"] += 1
+                continue
+            mosaic = next((p for p in parts if p.startswith("mosaic_")), None)
+            if mosaic is None:
+                members["<outside mosaic dirs>/" + parts[-1]] += 1
+                continue
+            rel = "/".join(parts[parts.index(mosaic) + 1:])
+            members["fragments/frag_XX.png" if rel.startswith("fragments/") else rel] += 1
+            if rel == "graph_complete.json":
+                g = json.load(tar.extractfile(m))
+                pm = per_mosaic[mosaic]
+                pm["n_fragments"] = len(g["nodes"])
+                pm["n_missing"] = sum(bool(n.get("missing")) for n in g["nodes"])
+                pm["n_edges"] = len(g["edges"])
+                deg = Counter()
+                for e in g["edges"]:
+                    deg[e["src"]] += 1
+                    deg[e["dst"]] += 1
+                pm["mean_degree"] = float(np.mean([deg[n["node_id"]] for n in g["nodes"]]))
+                pm["n_pieces"] = int(sum(n["target_info"]["n_pieces"] for n in g["nodes"]))
+                frag["shared_length"] += [e["features"][0] for e in g["edges"]]
+                frag["pieces_per_fragment"] += [n["target_info"]["n_pieces"] for n in g["nodes"]]
+            elif rel == "gt_layout.json":
+                gl = json.load(tar.extractfile(m))
+                pm = per_mosaic[mosaic]
+                pm["canvas_w"], pm["canvas_h"] = gl["canvas_size"]
+                pm["target_w"], pm["target_h"] = gl["target_size"]
+                pm["mean_lost_frac"] = gl["mean_degradation_lost_frac"]
+                areas = []
+                for f in gl["fragments"]:
+                    d = describe(f["polygon_raw"], f["polygon_n"])      # polygon_n is the stored encoding
+                    frag["lost_frac"].append(f["degradation_lost_frac"])
+                    rot = (f.get("source_placement") or {}).get("rotation_deg")
+                    if rot is not None:
+                        frag["rotation_deg"].append(rot)
+                    if d is None:
+                        continue
+                    areas.append(d["area"])
+                    for k in ("n_raw", "n_vertices", "solidity", "circularity", "aspect", "reflex_share"):
+                        frag[k].append(d[k])
+                    # encoding loss is defined w.r.t. the outline the encoder saw (degraded one)
+                    dd = describe(f["polygon_raw_degraded"], f["polygon_n"])
+                    if dd is not None:
+                        frag["encoding_loss"].append(dd["encoding_loss"])
+                pm["area_cv"] = float(np.std(areas) / np.mean(areas)) if len(areas) >= 2 else float("nan")
+                sig = json.dumps([f["polygon_raw"] for f in gl["fragments"]], sort_keys=True)
+                pm["cut_signature"] = hashlib.md5(sig.encode()).hexdigest()
 
 mos = sorted(per_mosaic)
 cuts = Counter(per_mosaic[m]["cut_signature"] for m in mos)
 summary = {
     "label": label,
-    "archive_bytes": archive.stat().st_size,
+    "archive_bytes": sum(a.stat().st_size for a in archives),
     "n_mosaics": len(mos),
     "members_per_archive": dict(members.most_common()),
     "n_fragments_total": int(sum(per_mosaic[m]["n_fragments"] for m in mos)),

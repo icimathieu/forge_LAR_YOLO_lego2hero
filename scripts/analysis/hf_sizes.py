@@ -8,7 +8,7 @@ from pathlib import Path
 
 from huggingface_hub import HfApi
 
-repo = sys.argv[1] if len(sys.argv) > 1 else "icimathieu/lego2hero"
+repo = sys.argv[1] if len(sys.argv) > 1 else "icimathieu/lego2hero-v4"
 info = HfApi().dataset_info(repo, files_metadata=True)
 sizes = {s.rfilename: s.size for s in info.siblings if s.rfilename.endswith(".tar.gz")}
 per_config = {}

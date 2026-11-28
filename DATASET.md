@@ -3,9 +3,9 @@
 File-level documentation of the dataset described in *From LEGO to HERO: A
 Difficulty-Controlled Synthetic Dataset for Reassembling Fragmented Heritage*
 (DH2027 proposal). The paper gives the design; this page gives the structure. Numbers
-were measured on 23 November 2026 on all 5,000 paintings (open and restricted).
+were measured on 28 November 2026 on the published archives of release v4.
 
-Dataset: <https://huggingface.co/datasets/icimathieu/lego2hero>
+Dataset: <https://huggingface.co/datasets/icimathieu/lego2hero-v4>
 
 - [1. Layout](#1-layout)
 - [2. One instance](#2-one-instance)
@@ -17,49 +17,53 @@ Dataset: <https://huggingface.co/datasets/icimathieu/lego2hero>
 - [8. Evaluation](#8-evaluation)
 - [9. Known issues](#9-known-issues)
 - [10. Regenerating](#10-regenerating)
+- [11. Earlier release (v3)](#11-earlier-release-v3)
 
 ## 1. Layout
 
 ```
-<cut pattern>/<k>/<level>/train.tar.gz    120 archives (40 cells x 3 splits)
+<cut pattern>/<k>/<level>/train.tar.gz    120 archives (40 cells x 3 splits), 133 GB
 <cut pattern>/<k>/<level>/val.tar.gz
 <cut pattern>/<k>/<level>/test.tar.gz
 <cut pattern>/<k>/<level>/gnn_meta.json   array sizes for that level
-splits.csv                                mosaic -> split (train | val | test), access (open | restricted)
-provenance.csv                            mosaic -> WikiArt source image
-LEGACY_DO_NOT_USE/                        v1 (June 2026), withdrawn, kept for the record
+splits.csv                                mosaic, config, split (train | val | test)
+provenance.csv                            mosaic, config, wikiart_index, artist, genre, style
+selection.json                            counts of the selection of paintings
 
 cut pattern   poly_balanced | mono_compact
 k             k02 | k03 | k05 | k10-15
 level         L0_explode | L1_translation | L2_rotation | L3_light | L4_strong
 ```
 
-An archive unpacks to `mosaic_<uuid>/` folders. The `<uuid>` is the same in every cell
-for the same painting.
+A configuration is a cut pattern with a number of fragments (`poly_balanced/k05`); a
+cell is a configuration at one level. An archive unpacks to `mosaic_<uuid>/` folders.
+The `<uuid>` is derived from the index of the painting in `huggan/wikiart`; it is the
+same at the five levels of a configuration and occurs in one configuration only.
 
-**Split.** The 5,000 paintings are split once: 4,000 train, 500 val, 500 test,
-stratified by painter (`scripts/tools/make_splits.py`). A painting keeps its split in
-all 8 configurations and 5 levels, so no test painting is seen in training, whatever
-the configuration.
+**Sources.** The paintings are the images of `huggan/wikiart` whose painter is named
+and died before 1956 (years of death taken from Wikidata,
+`scripts/tools/v4_artists_pd.json`): 33,622 images by 111 painters. 5,367 were rejected
+because one colour covers more than 55 % of the mosaic; 28,243 distinct mosaics
+remained, of which 24,000 were drawn, at most 527 per painter (39 for the least
+represented).
 
-**Access.** 954 paintings are by five painters who died after 1955 (Konchalovsky,
-Picasso, Chagall, Saryan, Dalí) and may still be in copyright. Their mosaics
-(`access = restricted` in `splits.csv`) are not in the open repository; they are
-available on request, for non-commercial research, in
-<https://huggingface.co/datasets/icimathieu/lego2hero-restricted>, with the same layout.
+**Configurations and split.** The 24,000 paintings are dealt into the eight
+configurations, 3,000 each, so that every painter appears in each; no painting is in two
+configurations. Inside a configuration the paintings are split once, 2,400 train / 300
+val / 300 test, stratified by painter (`scripts/tools/v4_inputs.py select`). A painting
+keeps its split at the five levels.
 
 | | train | val | test | paintings | instances |
 |---|---|---|---|---|---|
-| open (`icimathieu/lego2hero`) | 3,236 | 406 | 404 | 4,046 | 161,840 |
-| restricted (on request) | 764 | 94 | 96 | 954 | 38,160 |
-| all | 4,000 | 500 | 500 | 5,000 | 200,000 |
+| one configuration (five levels) | 2,400 | 300 | 300 | 3,000 | 15,000 |
+| eight configurations | 19,200 | 2,400 | 2,400 | 24,000 | 120,000 |
 
 ## 2. One instance
 
 | File | Role | Content |
 |---|---|---|
 | `target.png` | ground truth | the assembled mosaic, 3840 × 3840 px (96 × 96 studs of 40 px, grey joints of 3 px) |
-| `source.png` | input | the fragments on a white ground. Variable size, see [8.5](#8-known-issues) |
+| `source.png` | input | the fragments on a white ground. Variable size, see [9](#9-known-issues), item 4 |
 | `source_yolo.txt` | ground truth | one line per fragment present in `source.png`: `0 x1 y1 … xn yn`, coordinates normalised by the canvas size (YOLO segmentation format) |
 | `fragments/frag_XX.png` | input | one RGBA crop per fragment, unrotated; `XX` is the `node_id` |
 | `graph_fragments.json` | input | nodes only: no edge, no pose, missing fragments removed |
@@ -117,7 +121,7 @@ The same nodes, in two forms.
 | `node_offsets` | (N+1,) | node *i* owns rows `offsets[i]:offsets[i+1]` |
 
 `n_max` is the largest `n_sides` of the archive and is given in its `gnn_meta.json`.
-It differs between archives (from 157 to 558), so padded arrays of two archives cannot
+It differs between archives (from 173 to 544), so padded arrays of two archives cannot
 be stacked as they are; the ragged form has no such limit.
 
 ## 5. Outline encoding
@@ -126,8 +130,10 @@ The outline given to a model is a polygon **inscribed** in the real outline: it 
 gains area, so encoded fragments can always be placed without overlap. Vertices are
 removed by the Visvalingam–Whyatt rule (smallest triangle first), restricted to convex
 vertices since removing a concave one would add area, until 1 % of the area is lost.
-The number of vertices is an output, not a setting. Measured loss: median 0.9 to
-1.0 %, 95th percentile 1.0 %, largest 2.2 %.
+The number of vertices is an output, not a setting. Measured loss at L0: median 0.8
+to 1.0 % (0 in `mono_compact/k02`, where most fragments are rectangles), 95th percentile
+1.0 %, largest 5.3 % (in `mono_compact/k10-15`; at most 1.1 % in the other
+configurations).
 
 ## 6. Axes
 
@@ -135,8 +141,8 @@ The number of vertices is an output, not a setting. Measured loss: median 0.9 to
 
 **B. Cut pattern.** Cuts always follow tile joints.
 
-- `poly_balanced`: mosaic of variable tiles (1×1 to 2×6 studs, 2,892 tiles on
-  average). Seeds are spread by farthest-point sampling and the smallest fragment
+- `poly_balanced`: mosaic of variable tiles (1×1 to 2×6 studs, about 2,810 tiles
+  on average). Seeds are spread by farthest-point sampling and the smallest fragment
   grows first, giving fragments of equal size whose boundaries depend on the image.
 - `mono_compact`: mosaic of 1×1 tiles (9,216 tiles). Each fragment absorbs the tile
   that keeps its bounding box best filled. On a uniform grid this yields vertical
@@ -157,19 +163,23 @@ the edges are the same at the five levels; placement, rotation and wear are redr
 
 ## 7. Numbers
 
-Level L0, all 5,000 mosaics of each configuration.
+Level L0, all 3,000 mosaics of each configuration.
 
 | Configuration | Fragments | Edges per mosaic | Vertices: median · 95th pct · max | Solidity | Size inequality | Distinct cuts | 5 levels |
 |---|---|---|---|---|---|---|---|
-| `poly_balanced/k02` | 10,000 | 1.0 | 73 · 111 · 208 | 0.89 | 0.05 | 4,999 | 22 GB |
-| `poly_balanced/k03` | 15,000 | 2.9 | 90 · 170 · 344 | 0.86 | 0.10 | 4,999 | 24 GB |
-| `poly_balanced/k05` | 25,000 | 7.5 | 85 · 162 · 331 | 0.85 | 0.14 | 4,999 | 22 GB |
-| `poly_balanced/k10-15` | 65,000 | 27.1 | 75 · 123 · 224 | 0.81 | 0.22 | 4,999 | 29 GB |
-| `mono_compact/k02` | 10,000 | 1.0 | 4 · 124 · 214 | 1.00 | 0.00 | 13 | 28 GB |
-| `mono_compact/k03` | 15,000 | 2.4 | 27 · 214 · 272 | 0.98 | 0.13 | 433 | 30 GB |
-| `mono_compact/k05` | 25,000 | 5.0 | 34 · 197 · 518 | 0.92 | 0.27 | 2,935 | 31 GB |
-| `mono_compact/k10-15` | 62,395 | 19.8 | 32 · 119 · 558 | 0.82 | 0.22 | 5,000 | 36 GB |
+| `poly_balanced/k02` | 6,000 | 1.0 | 71 · 113 · 193 | 0.90 | 0.05 | 3,000 | 13 GB |
+| `poly_balanced/k03` | 9,000 | 2.9 | 88 · 164 · 308 | 0.86 | 0.10 | 3,000 | 14 GB |
+| `poly_balanced/k05` | 15,000 | 7.5 | 84 · 161 · 310 | 0.85 | 0.15 | 3,000 | 14 GB |
+| `poly_balanced/k10-15` | 37,334 | 25.6 | 75 · 123 · 240 | 0.81 | 0.22 | 3,000 | 17 GB |
+| `mono_compact/k02` | 6,000 | 1.0 | 4 · 124 · 215 | 1.00 | 0.00 | 13 | 17 GB |
+| `mono_compact/k03` | 9,000 | 2.4 | 28 · 215 · 272 | 0.98 | 0.13 | 357 | 18 GB |
+| `mono_compact/k05` | 15,000 | 5.0 | 34 · 194 · 474 | 0.92 | 0.27 | 1,990 | 19 GB |
+| `mono_compact/k10-15` | 37,444 | 19.8 | 32 · 122 · 544 | 0.82 | 0.22 | 3,000 | 21 GB |
 | RePAIR 2D, real fragments | 864 | – | 196 · 274 · 554 | 0.92 | 0.67 | – | – |
+
+In total 134,778 distinct fragments and 195,802 adjacency edges, each rendered at the
+five levels. In the `k10-15` configurations the number of fragments varies from 10 to 15
+(mean 12.4 in `poly_balanced`, 12.5 in `mono_compact`).
 
 Solidity is area over convex-hull area; size inequality is the coefficient of variation
 of fragment areas within one object. The last row passes the 864 usable fragment
@@ -177,9 +187,9 @@ images of the public RePAIR 2D release (Zenodo, 10.5281/zenodo.13993089) through
 same outline encoding: real outlines need two to three times as many vertices as those
 of `poly_balanced`, are more convex, and break into far more unequal pieces.
 
-Wear, measured on the first mosaics of three archives (`k10-15`): mean area lost per
-fragment 3.7 % at `L3_light` and 6.9 % at `L4_strong` in `poly_balanced`, 9.8 % at
-`L4_strong` in `mono_compact`.
+Wear, measured on the test split of the `k10-15` configurations: mean area lost per
+fragment 3.6 % at `L3_light` and 6.8 % at `L4_strong` in `poly_balanced`, 5.2 % and
+9.6 % in `mono_compact`.
 
 ## 8. Evaluation
 
@@ -213,8 +223,14 @@ python scripts/evaluation/evaluate.py --gt poly_balanced/k10-15/L2_rotation/test
 python scripts/evaluation/baselines.py --data test/ --method all_pairs --out pred.jsonl
 python scripts/evaluation/baselines.py --data test/ --method greedy --rotations --out pred.jsonl
 
-# the baseline table of the paper: every cell of the test split
+# the baseline table of the paper: every cell of the test split (300 paintings per cell)
 python scripts/evaluation/run_baselines.py --work output/eval --out output/stats/baselines.json
+
+# segmentation baseline (YOLO11n-seg): prepare a cell, train, score on the test split of another cell
+uv run --with ultralytics python scripts/evaluation/seg_baseline.py prep  --cell poly_balanced/k10-15/L0_explode --out ds
+uv run --with ultralytics python scripts/evaluation/seg_baseline.py train --data ds/poly_balanced__k10-15__L0_explode/data.yaml --name L0
+uv run --with ultralytics python scripts/evaluation/seg_baseline.py eval  --weights runs/segment/L0/weights/best.pt \
+    --data ds/poly_balanced__k10-15__L2_rotation/data.yaml --tag L0-to-L2 --out seg.json
 ```
 
 The greedy assembler works on the stud grid (40 px studs, 96-stud frame, rotations
@@ -223,54 +239,75 @@ dataset, not a method for real fragments.
 
 ## 9. Known issues
 
-1. **`poly_balanced` was generated with one random seed for all mosaics.** Its cuts
-   differ between mosaics, because they follow tiles that depend on the image, but
-   every draw that does not depend on the image is frozen or nearly so: `k10-15`
-   always has 13 fragments; missing fragments at L4 number 0 or 2, never 1; rotations
-   follow a handful of sequences (6 among the first 401 mosaics of `L2_rotation`).
-   The generator now derives the seed from the mosaic identifier
-   (`curriculum.py --seed-mode uid`, the default); `mono_compact` was regenerated
-   with it on 27–29 July 2026, `poly_balanced` was not.
-2. **`mono_compact` has few distinct cuts when k is small**: 13 at `k02`, 433 at
-   `k03`, 2,935 at `k05`. The split is by painting, so in `k02` and `k03` the same cut
-   recurs across splits. `k02` and `k03` are lower bounds, not training sets.
+1. **Configurations hold different paintings.** Training on one configuration and
+   testing on another never reuses an image; in exchange, a difference between two
+   configurations compares two samples of paintings. With 300 test paintings per cell,
+   a difference of a few points is within sampling variation. Levels are paired: inside
+   a configuration the five levels share the paintings, the cuts and the edges.
+2. **`mono_compact` has few distinct cuts when k is small**: 13 at `k02`, 357 at
+   `k03`, 1,990 at `k05` (3,000 mosaics each). The split is by painting, so in `k02` and
+   `k03` the same cut recurs across splits. `k02` and `k03` are lower bounds, not
+   training sets.
 3. **With two fragments, adjacency prediction is trivial.** Only pose can be scored.
 4. **`source.png` is large.** L0: 6,912 to 16,128 px square (most `mono_compact/k10-15`
-   canvases are 16,128 px). L1–L4: 4,096 px wide, 4,096 to about 15,700 px high. The
-   L0 canvas is larger because the exploded view dilates the layout by at least 1.8.
-   Read `canvas_size` in `gt_layout.json`, and with Pillow set
-   `Image.MAX_IMAGE_PIXELS = None`.
-5. **One source image occurs twice**, hence 4,999 distinct cuts in `poly_balanced`.
-   Both copies are in the training split.
-6. **The node features are computed on the exact masks**, in the assembled frame, then
+   canvases are 16,128 px). L1–L4, measured on the test splits: 4,096 to 8,256 px wide,
+   4,096 to about 19,200 px high. The L0 canvas is larger because the exploded view
+   dilates the layout by at least 1.8. Read `canvas_size` in `gt_layout.json`, and with
+   Pillow set `Image.MAX_IMAGE_PIXELS = None`.
+5. **The node features are computed on the exact masks**, in the assembled frame, then
    made rotation-invariant. They are not recomputed from `source.png`: masks produced
    by a detector will be noisier.
+6. **The paintings come from 111 painters**, with at most 527 paintings each, and four
+   styles hold two thirds of them (Impressionism 6,514, Realism 4,613, Romanticism
+   2,529, Post-Impressionism 2,137).
 7. **Notes inside the JSON files and `degradation.md` are in French.**
 
 ## 10. Regenerating
 
 ```bash
-# 1. paintings -> mosaics (the stream is read in order; nothing is downloaded in full)
-python scripts/forge_LAR_2mosaic/wikiart.py --n 5000 --out-dir output/wikiart_inputs_poly --grid 96 --mode tile
-#    same paintings, same identifiers, re-rendered in 1×1 tiles
-python scripts/forge_LAR_2mosaic/remono.py --piece-grids 'output/wikiart_inputs_poly/piece_grid_*.json' \
-    --out-dir output/wikiart_inputs_mono
+# 1. which paintings, which configuration, which split; then the mosaics
+python scripts/tools/v4_inputs.py manifest --artists scripts/tools/v4_artists_pd.json --work W --jobs 12
+python scripts/tools/v4_inputs.py select   --work W --per-config 3000      # -> W/splits.csv, W/provenance.csv
+python scripts/tools/v4_inputs.py forge    --work W --jobs 12              # -> W/inputs/<config>/canvas_mosaic_<id>.png
 
 # 2. mosaics -> fragments, five levels (one call per configuration)
-python scripts/mosaic2fragments/curriculum.py --inputs-glob 'output/wikiart_inputs_poly/canvas_mosaic_*.png' \
-    --frag-distribution balanced --n-frag-min 10 --n-frag-max 15 --out output/wk/poly_balanced/k10-15 --jobs 6
+python scripts/mosaic2fragments/curriculum.py --inputs-glob 'W/inputs/poly_balanced/k10-15/canvas_mosaic_*.png' \
+    --frag-distribution balanced --n-frag-min 10 --n-frag-max 15 --out W/out/poly_balanced/k10-15 --jobs 12
 
 # 3. arrays, one level at a time
-for L in output/wk/poly_balanced/k10-15/balanced/L*_*; do python scripts/features/collate.py --dataset "$L"; done
+for L in W/out/poly_balanced/k10-15/balanced/L*_*; do python scripts/features/collate.py --dataset "$L"; done
+
+# 4. archives by split, uploaded to the Hub
+python scripts/tools/hf_export_splits.py --src W/out/poly_balanced/k10-15/balanced/L2_rotation --splits W/splits.csv \
+    --config poly_balanced/k10-15 --repo <your repository> --tmp /tmp/x
 ```
 
-The whole matrix is scripted in `scripts/tools/weekend_full_matrix.sh` and
-`scripts/tools/mono_regen_matrix.sh`.
+The whole chain is scripted in `scripts/tools/v4_matrix.sh`; it resumes where it
+stopped.
 
-`poly_balanced` = `--mode tile` mosaics with `--frag-distribution balanced`;
-`mono_compact` = 1×1 mosaics with `--frag-distribution ultracompact`. To reproduce the
-published `poly_balanced` archives bit for bit, add `--seed-mode constant`.
+`poly_balanced` = mosaics of variable tiles with `--frag-distribution balanced`;
+`mono_compact` = 1×1 mosaics with `--frag-distribution ultracompact`. Every random draw
+is seeded by the mosaic identifier (`curriculum.py --seed-mode uid`, the default).
 
-The link between a mosaic and its WikiArt source image is in `provenance.csv`; it was
-rebuilt by `scripts/analysis/recover_provenance.py`. The other scripts of that folder
-produced the numbers of section 7.
+The numbers of section 7 were produced by `scripts/analysis/stats_dataset.py` on the
+published archives.
+
+## 11. Earlier release (v3)
+
+[`icimathieu/lego2hero-v3-legacy`](https://huggingface.co/datasets/icimathieu/lego2hero-v3-legacy)
+holds the previous release, kept for the record: same generator, same file format, same
+layout of archives. It differs from v4 on three points.
+
+- The **same 5,000 paintings** recur in the eight configurations (200,000 instances),
+  with one split by painting, 4,000 / 500 / 500, valid for all configurations
+  (`scripts/tools/make_splits.py`, `scripts/tools/hf_resplit.py`).
+- 954 of these paintings are by five painters who died after 1955 and may still be in
+  copyright. They are not in the repository (4,046 paintings, 161,840 instances remain);
+  they are kept in a private repository and are available from the authors on request,
+  for non-commercial research.
+- `poly_balanced` was generated with **one random seed for all mosaics**: `k10-15`
+  always has 13 fragments, missing fragments at L4 number 0 or 2, and rotations follow
+  a handful of sequences.
+
+`scripts/tools/weekend_full_matrix.sh`, `scripts/tools/mono_regen_matrix.sh` and
+`scripts/analysis/recover_provenance.py` belong to that release.

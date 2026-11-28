@@ -51,7 +51,7 @@ def run(method, data, pred, jobs, rotations=False, limit=None):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--repo", default="icimathieu/lego2hero")
+    ap.add_argument("--repo", default="icimathieu/lego2hero-v4")
     ap.add_argument("--split", default="test", choices=["train", "val", "test"])
     ap.add_argument("--work", required=True, help="scratch directory")
     ap.add_argument("--out", required=True, help="JSON file of scores, updated after each cell")
