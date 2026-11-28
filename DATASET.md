@@ -64,7 +64,7 @@ keeps its split at the five levels.
 | `target.png` | ground truth | the assembled mosaic, 3840 × 3840 px (96 × 96 studs of 40 px, grey joints of 3 px) |
 | `source.png` | input | the fragments on a white ground. Variable size, see [9](#9-known-issues), item 4 |
 | `source_yolo.txt` | ground truth | one line per fragment present in `source.png`: `0 x1 y1 … xn yn`, coordinates normalised by the canvas size (YOLO segmentation format) |
-| `fragments/frag_XX.png` | input | one RGBA crop per fragment, unrotated; `XX` is the `node_id` |
+| `fragments/frag_XX.png` | input, with care | one RGBA crop per fragment of `target.png`, unrotated; `XX` is the `node_id`. Its transparent pixels keep the colours of `target.png`, i.e. parts of the neighbouring fragments: use the alpha channel, or cut fragments out of `source.png` with `source_yolo.txt` as `dino_adjacency.py` does |
 | `graph_fragments.json` | input | nodes only: no edge, no pose, missing fragments removed |
 | `graph_complete.json` | ground truth | all nodes, their `target_info`, and the adjacency edges |
 | `gt_layout.json` | ground truth | footprint and pose of every fragment, in `target.png` and in `source.png` |
