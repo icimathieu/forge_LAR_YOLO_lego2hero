@@ -56,7 +56,7 @@ from the brick grid, not annotated.
     └── tools/                    publication and quality control
         ├── v4_inputs.py · v4_artists_pd.json                   selection of the paintings, configurations, split
         ├── v4_matrix.sh · hf_export_splits.py                  the whole generation, archives per split
-        ├── hf_upload.py · hf_export_tars.py                    upload to the HuggingFace Hub
+        ├── hf_upload.py                                       upload to the HuggingFace Hub
         └── qa_sample_hf.py · qa_contact_sheets.py · qa_overlays.py   visual checks
 ```
 
@@ -183,7 +183,7 @@ entre fragments, pose) sont déduites de la grille de briques, sans annotation m
     └── tools/                    publication et contrôle qualité
         ├── v4_inputs.py · v4_artists_pd.json                   choix des peintures, configurations, découpage
         ├── v4_matrix.sh · hf_export_splits.py                  la génération complète, archives par sous-ensemble
-        ├── hf_upload.py · hf_export_tars.py                    envoi sur le HuggingFace Hub
+        ├── hf_upload.py                                       envoi sur le HuggingFace Hub
         └── qa_sample_hf.py · qa_contact_sheets.py · qa_overlays.py   contrôles visuels
 ```
 
