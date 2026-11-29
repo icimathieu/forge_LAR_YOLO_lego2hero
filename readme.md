@@ -47,12 +47,12 @@ from the brick grid, not annotated.
     │   ├── run_baselines.py      every cell of the test split → table of scores
     │   ├── dino_adjacency.py     adjacency from pretrained DINOv3 features, without training
     │   └── seg_baseline.py       segmentation baseline (YOLO11n-seg): prep, train, eval
-    ├── analysis/                 statistics and figure of the paper
-    │   ├── stats_dataset.py · peek_archive.py · hf_sizes.py    measures on the published archives
+    ├── analysis/                 statistics, tables and figures of the paper
+    │   ├── stats_v4.py · stats_dataset.py · peek_archive.py · hf_sizes.py    measures on the published archives
     │   ├── stats_repair.py       the same measures on real fragments (RePAIR)
     │   ├── recover_provenance.py mosaic → WikiArt source image
-    │   ├── shape_descriptors.py · make_tables.py
-    │   └── extract_examples.py · make_fig_instance.py
+    │   ├── shape_descriptors.py · make_tables.py · make_baseline_tables.py
+    │   └── extract_examples.py · make_fig_instance.py · make_fig_eval.py
     └── tools/                    publication and quality control
         ├── v4_inputs.py · v4_artists_pd.json                   selection of the paintings, configurations, split
         ├── v4_matrix.sh · hf_export_splits.py                  the whole generation, archives per split
@@ -174,12 +174,12 @@ entre fragments, pose) sont déduites de la grille de briques, sans annotation m
     │   ├── run_baselines.py      toutes les cases du split de test → tableau des scores
     │   ├── dino_adjacency.py     adjacence à partir des descripteurs DINOv3 pré-entraînés, sans entraînement
     │   └── seg_baseline.py       baseline de segmentation (YOLO11n-seg) : prep, train, eval
-    ├── analysis/                 statistiques et figure de l'article
-    │   ├── stats_dataset.py · peek_archive.py · hf_sizes.py    mesures sur les archives publiées
+    ├── analysis/                 statistiques, tableaux et figures de l'article
+    │   ├── stats_v4.py · stats_dataset.py · peek_archive.py · hf_sizes.py    mesures sur les archives publiées
     │   ├── stats_repair.py       les mêmes mesures sur des fragments réels (RePAIR)
     │   ├── recover_provenance.py mosaïque → image WikiArt d'origine
-    │   ├── shape_descriptors.py · make_tables.py
-    │   └── extract_examples.py · make_fig_instance.py
+    │   ├── shape_descriptors.py · make_tables.py · make_baseline_tables.py
+    │   └── extract_examples.py · make_fig_instance.py · make_fig_eval.py
     └── tools/                    publication et contrôle qualité
         ├── v4_inputs.py · v4_artists_pd.json                   choix des peintures, configurations, découpage
         ├── v4_matrix.sh · hf_export_splits.py                  la génération complète, archives par sous-ensemble
